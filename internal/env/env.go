@@ -1,5 +1,6 @@
 // Package env resolves the active runtime configuration (backend URLs, output format) from env vars,
-// project file, and global file in descending precedence.
+// project file, and global file in descending precedence. A project file may only point at
+// emailable.com hosts.
 package env
 
 import (

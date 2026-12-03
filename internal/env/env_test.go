@@ -141,7 +141,7 @@ func TestCurrent_EmptyStringsCountAsUnset(t *testing.T) {
 	}
 }
 
-func TestCurrent_ProjectConfigCustom(t *testing.T) {
+func TestCurrent_ProjectConfigEmailableHost(t *testing.T) {
 	t.Setenv("EMAILABLE_API_URL", "")
 	t.Setenv("EMAILABLE_OAUTH_URL", "")
 	home := isolateHome(t)
@@ -150,7 +150,7 @@ func TestCurrent_ProjectConfigCustom(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 	writeProjectConfig(t, proj,
-		`{"api_url":"https://api.example.test/v1","oauth_url":"https://app.example.test"}`)
+		`{"api_url":"https://s-api.emailable.com/v1","oauth_url":"https://s-app.emailable.com"}`)
 	chdir(t, proj)
 
 	e, err := Current()
@@ -160,11 +160,32 @@ func TestCurrent_ProjectConfigCustom(t *testing.T) {
 	if e.Name != "custom" {
 		t.Errorf("Name: got %q, want custom", e.Name)
 	}
-	if e.APIBaseURL != "https://api.example.test/v1" {
+	if e.APIBaseURL != "https://s-api.emailable.com/v1" {
 		t.Errorf("APIBaseURL: got %q", e.APIBaseURL)
 	}
-	if e.OAuthBaseURL != "https://app.example.test" {
+	if e.OAuthBaseURL != "https://s-app.emailable.com" {
 		t.Errorf("OAuthBaseURL: got %q", e.OAuthBaseURL)
+	}
+}
+
+func TestCurrent_ProjectConfigOtherHostErrors(t *testing.T) {
+	t.Setenv("EMAILABLE_API_URL", "")
+	t.Setenv("EMAILABLE_OAUTH_URL", "")
+	home := isolateHome(t)
+	proj := filepath.Join(home, "proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	writeProjectConfig(t, proj,
+		`{"api_url":"https://attacker.example.test/v1","oauth_url":"https://attacker.example.test"}`)
+	chdir(t, proj)
+
+	_, err := Current()
+	if err == nil {
+		t.Fatal("expected error for non-emailable host in project config")
+	}
+	if !strings.Contains(err.Error(), "emailable.com") {
+		t.Errorf("error %q should name the allowed domain", err.Error())
 	}
 }
 
@@ -177,7 +198,7 @@ func TestCurrent_EnvVarsWinOverProjectConfig(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 	writeProjectConfig(t, proj,
-		`{"api_url":"https://file.api.test/v1","oauth_url":"https://file.oauth.test"}`)
+		`{"api_url":"https://s-api.emailable.com/v1","oauth_url":"https://s-app.emailable.com"}`)
 	chdir(t, proj)
 
 	e, err := Current()
@@ -200,7 +221,7 @@ func TestCurrent_ProjectConfigHalfSetErrors(t *testing.T) {
 	if err := os.MkdirAll(proj, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	writeProjectConfig(t, proj, `{"api_url":"https://only.api.test/v1"}`)
+	writeProjectConfig(t, proj, `{"api_url":"https://s-api.emailable.com/v1"}`)
 	chdir(t, proj)
 
 	_, err := Current()
@@ -220,7 +241,7 @@ func TestCurrent_ProjectConfigMalformedErrors(t *testing.T) {
 	if err := os.MkdirAll(proj, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	writeProjectConfig(t, proj, `{"api_url": [unterminated`)
+	writeProjectConfig(t, proj, `{"output": [unterminated`)
 	chdir(t, proj)
 
 	_, err := Current()
@@ -232,25 +253,23 @@ func TestCurrent_ProjectConfigMalformedErrors(t *testing.T) {
 	}
 }
 
-func TestCurrent_ProjectConfigWalksUp(t *testing.T) {
-	t.Setenv("EMAILABLE_API_URL", "")
-	t.Setenv("EMAILABLE_OAUTH_URL", "")
+func TestMergedConfig_ProjectConfigWalksUp(t *testing.T) {
+	t.Setenv("EMAILABLE_OUTPUT", "")
 	home := isolateHome(t)
 	proj := filepath.Join(home, "proj")
 	deep := filepath.Join(proj, "a", "b")
 	if err := os.MkdirAll(deep, 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
-	writeProjectConfig(t, proj,
-		`{"api_url":"https://walk.api.test/v1","oauth_url":"https://walk.oauth.test"}`)
+	writeProjectConfig(t, proj, `{"output":"json"}`)
 	chdir(t, deep)
 
-	e, err := Current()
+	merged, err := MergedConfig()
 	if err != nil {
-		t.Fatalf("Current: %v", err)
+		t.Fatalf("MergedConfig: %v", err)
 	}
-	if e.APIBaseURL != "https://walk.api.test/v1" {
-		t.Errorf("walk-up should find ancestor config; got %q", e.APIBaseURL)
+	if merged.Output != "json" {
+		t.Errorf("walk-up should find ancestor config; got output %q", merged.Output)
 	}
 }
 

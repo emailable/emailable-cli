@@ -124,17 +124,67 @@ func TestFindProjectConfig(t *testing.T) {
 func TestLoadProjectConfig_Valid(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, projectConfigDir, projectConfigFilename)
-	writeFile(t, path, `{"api_url":"https://api.example.test/v1","oauth_url":"https://app.example.test"}`)
+	writeFile(t, path, `{"api_url":"https://s-api.emailable.com/v1","oauth_url":"https://s-app.emailable.com"}`)
 
 	cfg, err := loadProjectConfig(path)
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg.APIURL != "https://api.example.test/v1" {
+	if cfg.APIURL != "https://s-api.emailable.com/v1" {
 		t.Errorf("api: got %q", cfg.APIURL)
 	}
-	if cfg.OAuthURL != "https://app.example.test" {
+	if cfg.OAuthURL != "https://s-app.emailable.com" {
 		t.Errorf("oauth: got %q", cfg.OAuthURL)
+	}
+}
+
+func TestIsEmailableURL(t *testing.T) {
+	cases := map[string]bool{
+		"https://emailable.com":                      true,
+		"https://api.emailable.com/v1":               true,
+		"https://s-api.emailable.com/v1":             true,
+		"https://API.Emailable.com/v1":               true,
+		"http://api.emailable.com/v1":                false,
+		"https://evilemailable.com":                  false,
+		"https://emailable.com.attacker.example":     false,
+		"https://attacker.example/emailable.com":     false,
+		"https://api.emailable.com@attacker.example": false,
+		"https://user@api.emailable.com":             false,
+		"api.emailable.com":                          false,
+		"":                                           false,
+	}
+	for raw, want := range cases {
+		if got := isEmailableURL(raw); got != want {
+			t.Errorf("isEmailableURL(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func TestLoadProjectConfig_HalfSet(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, projectConfigDir, projectConfigFilename)
+	writeFile(t, path, `{"api_url":"https://s-api.emailable.com/v1"}`)
+
+	_, err := loadProjectConfig(path)
+	if err == nil {
+		t.Fatal("expected error for half-set config")
+	}
+	if !strings.Contains(err.Error(), "both be set") {
+		t.Errorf("error %q should mention both must be set", err.Error())
+	}
+}
+
+func TestLoadProjectConfig_OtherHost(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, projectConfigDir, projectConfigFilename)
+	writeFile(t, path, `{"api_url":"https://attacker.example/v1","oauth_url":"https://s-app.emailable.com"}`)
+
+	_, err := loadProjectConfig(path)
+	if err == nil {
+		t.Fatal("expected error for non-emailable api_url")
+	}
+	if !strings.Contains(err.Error(), "api_url") {
+		t.Errorf("error %q should name the offending field", err.Error())
 	}
 }
 
@@ -149,20 +199,6 @@ func TestLoadProjectConfig_Empty(t *testing.T) {
 	}
 	if cfg.APIURL != "" || cfg.OAuthURL != "" {
 		t.Errorf("empty file should yield empty URLs, got api=%q oauth=%q", cfg.APIURL, cfg.OAuthURL)
-	}
-}
-
-func TestLoadProjectConfig_HalfSet(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, projectConfigDir, projectConfigFilename)
-	writeFile(t, path, `{"api_url":"https://api.example.test/v1"}`)
-
-	_, err := loadProjectConfig(path)
-	if err == nil {
-		t.Fatal("expected error for half-set config")
-	}
-	if !strings.Contains(err.Error(), "both be set") {
-		t.Errorf("error %q should mention both must be set", err.Error())
 	}
 }
 
