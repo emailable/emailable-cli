@@ -2,8 +2,10 @@ package env
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/emailable/emailable-cli/internal/config"
 )
@@ -56,6 +58,10 @@ func isDescendantOrEqual(child, parent string) bool {
 	return true
 }
 
+// loadProjectConfig only accepts backend URLs on emailable.com, because the file
+// comes from whatever checkout the user is in and the CLI sends the user's API key
+// or OAuth tokens to these URLs. Other hosts must be set in env vars or the global
+// config.
 func loadProjectConfig(path string) (*config.Config, error) {
 	cfg, err := config.Load(path)
 	if err != nil {
@@ -66,7 +72,25 @@ func loadProjectConfig(path string) (*config.Config, error) {
 		return nil, fmt.Errorf("api_url and oauth_url must both be set")
 	}
 
+	for _, f := range []struct{ name, value string }{
+		{"api_url", cfg.APIURL},
+		{"oauth_url", cfg.OAuthURL},
+	} {
+		if f.value != "" && !isEmailableURL(f.value) {
+			return nil, fmt.Errorf("%s must be an https://*.emailable.com URL in a project config; set other hosts with env vars or the global config", f.name)
+		}
+	}
+
 	return cfg, nil
+}
+
+func isEmailableURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "emailable.com" || strings.HasSuffix(host, ".emailable.com")
 }
 
 // ProjectConfigPath returns the nearest project config path found by walking up from the current directory.
