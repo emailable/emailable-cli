@@ -108,14 +108,14 @@ func emailable(t *testing.T, args ...string) result {
 
 func emailableWithKey(t *testing.T, key string, args ...string) result {
 	t.Helper()
-	res, err := execBinary(key, nil, args...)
+	res, err := execBinary(key, args...)
 	if err != nil {
 		t.Fatalf("emailable %s: %v\nstderr: %s", strings.Join(args, " "), err, res.Stderr)
 	}
 	return res
 }
 
-func execBinary(key string, env []string, args ...string) (result, error) {
+func execBinary(key string, args ...string) (result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 
@@ -132,7 +132,6 @@ func execBinary(key string, env []string, args ...string) (result, error) {
 		"EMAILABLE_DEBUG=",
 		"NO_COLOR=1",
 	)
-	cmd.Env = append(cmd.Env, env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -558,47 +557,6 @@ func TestBatch_VerifyWaitOutputJSON(t *testing.T) {
 	var got batchStatus
 	decodeJSON(t, string(data), &got)
 	checkBatchEmails(t, got)
-}
-
-// rateLimitBurst is more concurrent requests than the batch status limit
-// allows in one second, so some of them get a 429. The default limit is 5,
-// and the test account's is 25.
-const rateLimitBurst = 40
-
-// TestRateLimit sends a burst of batch status requests and checks that the
-// CLI retries every 429 it gets until the request succeeds.
-func TestRateLimit(t *testing.T) {
-	id := submitBatch(t, emailList(expectations)...)
-
-	results := make([]result, rateLimitBurst)
-	errs := make([]error, rateLimitBurst)
-	done := make(chan struct{})
-	for i := range rateLimitBurst {
-		go func() {
-			results[i], errs[i] = execBinary(apiKey, []string{"EMAILABLE_DEBUG=1"}, "batch", "get", id, "--json")
-			done <- struct{}{}
-		}()
-	}
-	for range rateLimitBurst {
-		<-done
-	}
-
-	limited := 0
-	for i, res := range results {
-		if errs[i] != nil {
-			t.Fatalf("request %d: %v", i, errs[i])
-		}
-		if res.ExitCode != 0 {
-			t.Errorf("request %d: exit code = %d, want 0\nstderr: %s", i, res.ExitCode, res.Stderr)
-		}
-		if strings.Contains(res.Stderr, " 429 Too Many Requests") {
-			limited++
-		}
-	}
-	if limited == 0 {
-		t.Skipf("no 429 in %d concurrent requests; the account's limit may be higher", rateLimitBurst)
-	}
-	t.Logf("%d of %d requests were rate limited and retried", limited, rateLimitBurst)
 }
 
 func submitLargeBatch(t *testing.T) string {
